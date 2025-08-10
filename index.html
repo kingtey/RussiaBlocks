@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>俄罗斯方块 · iPad 触控版</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#151923; --accent:#6ae3ff; --muted:#98a2b3; --grid:#1f2430;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#0c0f14,#0f1115)}
+  body{font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial;
+       display:flex;align-items:center;justify-content:center;color:#e6e7ea}
+  .app{
+    width:min(980px,100vw);
+    padding:12px; gap:12px;
+    display:grid;
+    grid-template-columns:1fr 260px;
+  }
+  @media (max-width:900px){
+    .app{grid-template-columns:1fr}
+  }
+  .board{
+    background:var(--panel); border-radius:16px; padding:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+    display:flex;flex-direction:column; align-items:center; gap:8px;
+  }
+  canvas#playfield{
+    width: min(86vw,520px);
+    aspect-ratio: 10/20; /* 10 列 x 20 行 */
+    background:#0b0e14; border-radius:12px; display:block;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+    touch-action:none;
+  }
+  .topbar{
+    width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px;
+  }
+  .title{font-weight:700; letter-spacing:.4px}
+  .btn{
+    appearance:none; border:0; border-radius:999px; padding:10px 14px;
+    background:#202737; color:#e6e7ea; font-weight:600; cursor:pointer;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .btn:active{transform:translateY(1px)}
+  .sidebar{
+    background:var(--panel); border-radius:16px; padding:12px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+    display:flex; flex-direction:column; gap:12px;
+  }
+  .card{
+    background:#101522; border-radius:12px; padding:12px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+  }
+  .stats{display:grid; grid-template-columns:1fr 1fr; gap:8px; font-variant-numeric:tabular-nums;}
+  .stat{background:#0d1220;border-radius:10px;padding:10px}
+  .stat .k{font-size:12px;color:var(--muted)}
+  .stat .v{font-size:18px;font-weight:700}
+  .mini{display:flex; gap:12px; align-items:center}
+  #next,#hold{width:92px; height:92px; background:#0b0f19; border-radius:10px;
+              box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+  .controls{
+    display:grid; gap:8px; margin-top:8px;
+    grid-template-columns:repeat(5,1fr);
+  }
+  .cbtn{
+    user-select:none; text-align:center; padding:12px 8px; border-radius:14px; font-weight:700;
+    background:#1a2030; box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .cbtn:active{transform:scale(.98)}
+  .hint{font-size:12px; color:var(--muted); line-height:1.4}
+  .accent{color:var(--accent)}
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="board">
+      <div class="topbar">
+        <div class="title">俄罗斯方块 · <span class="accent">iPad 触控版</span></div>
+        <div style="display:flex;gap:8px">
+          <button id="btnPause" class="btn">暂停 P</button>
+          <button id="btnRestart" class="btn">重开</button>
+        </div>
+      </div>
+      <canvas id="playfield" width="300" height="600" aria-label="游戏主画面"></canvas>
+
+      <!-- 触控按钮：iPad 友好布局 -->
+      <div class="controls" aria-label="触控控制">
+        <div class="cbtn" data-act="hold">保 留</div>
+        <div class="cbtn" data-act="rotL">↺ 旋转</div>
+        <div class="cbtn" data-act="rotR">↻ 旋转</div>
+        <div class="cbtn" data-act="hard">⬇ 硬降</div>
+        <div class="cbtn" data-act="pause">⏸︎</div>
+
+        <div class="cbtn" data-act="left">← 左</div>
+        <div class="cbtn" data-act="down">↓ 加速</div>
+        <div class="cbtn" data-act="right">右 →</div>
+        <div class="cbtn" data-act="restart" style="grid-column: span 2;">重开</div>
+      </div>
+
+      <div class="hint">键盘：← → 移动，↓ 加速，下落；<b>↑/W</b> 旋转，<b>Q/E</b> 左/右旋，<b>空格</b> 硬降，<b>Shift</b> 保留，<b>P</b> 暂停。</div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="card mini">
+        <div>
+          <div class="k">下一块</div>
+          <canvas id="next" width="92" height="92"></canvas>
+        </div>
+        <div>
+          <div class="k">保留块</div>
+          <canvas id="hold" width="92" height="92"></canvas>
+        </div>
+      </div>
+      <div class="card stats">
+        <div class="stat"><div class="k">分数</div><div id="sc" class="v">0</div></div>
+        <div class="stat"><div class="k">等级</div><div id="lv" class="v">1</div></div>
+        <div class="stat"><div class="k">消行</div><div id="ln" class="v">0</div></div>
+        <div class="stat"><div class="k">速度(ms)</div><div id="sp" class="v">1000</div></div>
+      </div>
+      <div class="card hint">
+        规则：满行即消，得分随连消与等级提升。每消满 <b>10 行</b> 升一级，方块下落更快。
+      </div>
+    </aside>
+  </div>
+
+<script>
+/* ========= 基础配置 ========= */
+const COLS = 10, ROWS = 20, CELL = 30; // 画布内部逻辑像素（会被 CSS 放大）
+const COLORS = {
+  0: 'transparent',
+  1: '#8b5cf6', // T
+  2: '#f59e0b', // L
+  3: '#3b82f6', // J
+  4: '#22d3ee', // I
+  5: '#10b981', // S
+  6: '#ef4444', // Z
+  7: '#eab308', // O
+  g: '#1f2430'  // grid
+};
+const PIECES = {
+  'T': [[0,1,0],[1,1,1],[0,0,0]],            // 1
+  'L': [[0,0,2],[2,2,2],[0,0,0]],            // 2
+  'J': [[3,0,0],[3,3,3],[0,0,0]],            // 3
+  'I': [[0,0,0,0],[4,4,4,4],[0,0,0,0],[0,0,0,0]], // 4
+  'S': [[0,5,5],[5,5,0],[0,0,0]],            // 5
+  'Z': [[6,6,0],[0,6,6],[0,0,0]],            // 6
+  'O': [[7,7],[7,7]]                          // 7
+};
+const QUEUE_ORDER = 'TLJISZO'; // 更均匀的随机：先洗牌序列
+
+/* ========= 画布 ========= */
+const pf = document.getElementById('playfield');
+const pfx = pf.getContext('2d');
+pf.width = COLS*CELL; pf.height = ROWS*CELL;
+
+const nextC = document.getElementById('next').getContext('2d');
+const holdC = document.getElementById('hold').getContext('2d');
+
+function drawCell(ctx,x,y,val){
+  if(!val) return;
+  ctx.fillStyle = COLORS[val];
+  ctx.fillRect(x*CELL, y*CELL, CELL, CELL);
+  // 立体感
+  ctx.fillStyle = 'rgba(255,255,255,.08)';
+  ctx.fillRect(x*CELL, y*CELL, CELL, 6);
+  ctx.fillStyle = 'rgba(0,0,0,.15)';
+  ctx.fillRect(x*CELL, y*CELL+CELL-6, CELL, 6);
+}
+function drawGrid(ctx){
+  ctx.strokeStyle = COLORS.g; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for(let x=1;x<COLS;x++){ctx.moveTo(x*CELL+.5,0);ctx.lineTo(x*CELL+.5,ROWS*CELL)}
+  for(let y=1;y<ROWS;y++){ctx.moveTo(0,y*CELL+.5);ctx.lineTo(COLS*CELL,y*CELL+.5)}
+  ctx.stroke();
+}
+
+/* ========= 游戏状态 ========= */
+let arena = Array.from({length:ROWS},()=>Array(COLS).fill(0));
+let bag = [];
+let nextPiece = null;
+let holdPiece = null;
+let holdLocked = false;
+
+const player = {x:0,y:0,m:null};
+let score=0, lines=0, level=1, speed=1000;
+let dropCounter=0, last=0, paused=false, over=false;
+
+/* ========= 工具 ========= */
+function shuffle(s){const a=s.split('');for(let i=a.length-1;i>0;i--){const j=(Math.random()* (i+1))|0;[a[i],a[j]]=[a[j],a[i]]}return a.join('')}
+function clone(m){return m.map(r=>r.slice())}
+function rotate(m,dir){
+  // 转置
+  const N = m.length, T = Array.from({length:N},()=>Array(N).fill(0));
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++) T[x][y]=m[y][x];
+  // 行/列反转
+  return dir>0 ? T.map(r=>r.reverse()) : T.reverse();
+}
+function merge(arena, p){
+  p.m.forEach((row, y)=>{
+    row.forEach((v, x)=>{
+      if(v) arena[p.y+y][p.x+x] = v;
+    });
+  });
+}
+function collide(arena, p){
+  for(let y=0;y<p.m.length;y++){
+    for(let x=0;x<p.m[y].length;x++){
+      if(p.m[y][x] && (arena[p.y+y]?.[p.x+x] ?? 1)) return true;
+    }
+  }
+  return false;
+}
+function sweep(){
+  let rows=0;
+  outer:for(let y=ROWS-1;y>=0;y--){
+    for(let x=0;x<COLS;x++) if(!arena[y][x]) continue outer;
+    const row = arena.splice(y,1)[0].fill(0);
+    arena.unshift(row); rows++; y++;
+  }
+  if(rows){
+    // Tetris 计分：1/2/3/4连消
+    const table = [0,40,100,300,1200];
+    score += (table[rows]*(level));
+    lines += rows;
+    const newLevel = Math.floor(lines/10)+1;
+    if(newLevel!==level){
+      level=newLevel;
+      speed = Math.max(120, 1000 - (level-1)*80);
+    }
+  }
+}
+
+/* ========= 生成与重置 ========= */
+function fromBag(){
+  if(!bag.length) bag = shuffle(QUEUE_ORDER).split('');
+  const t = bag.pop();
+  return {t, m: clone(PIECES[t])};
+}
+function centerX(m){return (COLS/2|0) - (m[0].length/2|0)}
+function resetPlayer(){
+  const pick = nextPiece ? nextPiece : fromBag();
+  nextPiece = fromBag();
+  player.m = pick.m;
+  player.x = centerX(player.m);
+  player.y = 0;
+  holdLocked = false;
+  if(collide(arena, player)){
+    over = true; paused = true;
+  }
+  drawMini(nextC, nextPiece.m);
+  drawMini(holdC, holdPiece ? holdPiece.m : null);
+}
+function drawMini(ctx, m){
+  const W = ctx.canvas.width, H=ctx.canvas.height;
+  ctx.clearRect(0,0,W,H);
+  if(!m) return;
+  // 居中缩放
+  const n = Math.max(m.length, m[0].length);
+  const s = Math.floor(Math.min(W,H)/ (n+1));
+  const offX = Math.floor((W - m[0].length*s)/2);
+  const offY = Math.floor((H - m.length*s)/2);
+  for(let y=0;y<m.length;y++)
+    for(let x=0;x<m[y].length;x++)
+      if(m[y][x]){
+        ctx.fillStyle = COLORS[m[y][x]];
+        ctx.fillRect(offX+x*s, offY+y*s, s, s);
+        ctx.fillStyle='rgba(255,255,255,.08)'; ctx.fillRect(offX+x*s, offY+y*s, s, 4);
+        ctx.fillStyle='rgba(0,0,0,.18)'; ctx.fillRect(offX+x*s, offY+(y+1)*s-4, s, 4);
+      }
+}
+
+/* ========= 动作 ========= */
+function hardDrop(){
+  if(paused||over) return;
+  while(!collide(arena, player)) player.y++;
+  player.y--;
+  lockAndSpawn();
+}
+function softDrop(){
+  if(paused||over) return;
+  player.y++;
+  if(collide(arena, player)){
+    player.y--;
+    lockAndSpawn();
+  } else {
+    score += 1; // 软降加分
+  }
+}
+function move(dx){
+  if(paused||over) return;
+  player.x += dx;
+  if(collide(arena, player)) player.x -= dx;
+}
+function rotatePlayer(dir){
+  if(paused||over) return;
+  const pos = player.x;
+  const m = rotate(player.m, dir);
+  player.m = m;
+  let offset = 1;
+  while(collide(arena, player)){
+    player.x += offset;
+    offset = -(offset + (offset>0?1:-1));
+    if(Math.abs(offset) > m[0].length){
+      // 复原
+      player.m = rotate(m, -dir);
+      player.x = pos;
+      return;
+    }
+  }
+}
+function hold(){
+  if(paused||over || holdLocked) return;
+  holdLocked = true;
+  if(!holdPiece){
+    holdPiece = {t: pieceType(player.m), m: player.m};
+    resetPlayer();
+  }else{
+    const tmp = holdPiece;
+    holdPiece = {t: pieceType(player.m), m: player.m};
+    player.m = clone(tmp.m);
+    player.x = centerX(player.m);
+    player.y = 0;
+    if(collide(arena, player)) { over=true; paused=true; }
+  }
+  drawMini(holdC, holdPiece.m);
+}
+function pieceType(m){
+  // 粗略映射：根据颜色值反查
+  const mapColorToType = {1:'T',2:'L',3:'J',4:'I',5:'S',6:'Z',7:'O'};
+  const v = m.flat().find(x=>x>0) || 1;
+  return mapColorToType[v]||'T';
+}
+function lockAndSpawn(){
+  merge(arena, player);
+  sweep();
+  resetPlayer();
+}
+
+/* ========= 循环与渲染 ========= */
+function draw(){
+  pfx.clearRect(0,0,pf.width,pf.height);
+  // 背景网格
+  drawGrid(pfx);
+  // 场地
+  for(let y=0;y<ROWS;y++)
+    for(let x=0;x<COLS;x++)
+      drawCell(pfx,x,y,arena[y][x]);
+  // 当前块
+  for(let y=0;y<player.m.length;y++)
+    for(let x=0;x<player.m[y].length;x++)
+      if(player.m[y][x]) drawCell(pfx, player.x+x, player.y+y, player.m[y][x]);
+
+  // 顶部状态/暂停
+  if(paused){
+    pfx.fillStyle='rgba(0,0,0,.5)';
+    pfx.fillRect(0,0,pf.width,pf.height);
+    pfx.fillStyle='#e6e7ea';
+    pfx.font='bold 28px system-ui';
+    pfx.textAlign='center';
+    pfx.fillText(over ? '游戏结束' : '已暂停', pf.width/2, pf.height/2);
+  }
+
+  // 统计
+  document.getElementById('sc').textContent = score;
+  document.getElementById('ln').textContent = lines;
+  document.getElementById('lv').textContent = level;
+  document.getElementById('sp').textContent = speed;
+}
+function update(t=0){
+  const dt = t - last; last = t;
+  if(!paused && !over){
+    dropCounter += dt;
+    if(dropCounter >= speed){
+      softDrop();
+      dropCounter = 0;
+    }
+  }
+  draw();
+  requestAnimationFrame(update);
+}
+
+/* ========= 输入（键盘 + 触控） ========= */
+document.addEventListener('keydown', (e)=>{
+  switch(e.key){
+    case 'ArrowLeft': move(-1); break;
+    case 'ArrowRight': move(1); break;
+    case 'ArrowDown': softDrop(); break;
+    case 'ArrowUp': case 'w': case 'W': rotatePlayer(1); break;
+    case 'q': case 'Q': rotatePlayer(-1); break;
+    case 'e': case 'E': rotatePlayer(1); break;
+    case ' ': e.preventDefault(); hardDrop(); break;
+    case 'Shift': hold(); break;
+    case 'p': case 'P': togglePause(); break;
+  }
+});
+
+function bindTouchButtons(){
+  const btns = document.querySelectorAll('.cbtn,[id^=btn]');
+  const act = (a)=>{
+    if(a==='left') move(-1);
+    else if(a==='right') move(1);
+    else if(a==='down') softDrop();
+    else if(a==='rotL') rotatePlayer(-1);
+    else if(a==='rotR') rotatePlayer(1);
+    else if(a==='hard') hardDrop();
+    else if(a==='hold') hold();
+    else if(a==='pause') togglePause();
+    else if(a==='restart') restart();
+  };
+  // iPad: touchstart 触发并阻止默认滚动
+  btns.forEach(el=>{
+    const a = el.dataset.act || el.id?.replace('btn','').toLowerCase();
+    let pressTimer=null;
+    const repeatable = ['left','right','down'];
+    const start=(ev)=>{
+      ev.preventDefault();
+      act(a);
+      if(repeatable.includes(a)){
+        pressTimer = setInterval(()=>act(a), 120);
+      }
+    };
+    const end=()=>{ if(pressTimer){clearInterval(pressTimer); pressTimer=null;} };
+    el.addEventListener('touchstart', start, {passive:false});
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('mousedown', start);
+    el.addEventListener('mouseup', end);
+    el.addEventListener('mouseleave', end);
+  });
+}
+function togglePause(){
+  if(over){ return; }
+  paused = !paused;
+}
+function restart(){
+  arena = Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  bag=[]; nextPiece=null; holdPiece=null; holdLocked=false;
+  score=0; lines=0; level=1; speed=1000; over=false; paused=false;
+  resetPlayer();
+}
+
+/* ========= 初始化 ========= */
+function init(){
+  nextPiece = fromBag();
+  resetPlayer();
+  bindTouchButtons();
+  update();
+}
+document.getElementById('btnPause').addEventListener('click', togglePause);
+document.getElementById('btnRestart').addEventListener('click', restart);
+init();
+</script>
+</body>
+</html>
